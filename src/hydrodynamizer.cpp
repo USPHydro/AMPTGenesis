@@ -25,7 +25,6 @@ class HydroTmunu
 {
 private:
 public:
-    std::string coordinates;
     double eps;
     double Tr;
     Vec3 u;
@@ -41,8 +40,7 @@ public:
     double piyeta;
     double pietaeta;
     HydroTmunu();
-    HydroTmunu(double epsilon, double trace, Vec3 u, std::array<double, 10> pi,
-               std::string coordinates);
+    HydroTmunu(double epsilon, double trace, Vec3 u, std::array<double, 10> pi);
     ~HydroTmunu();
 };
 
@@ -51,9 +49,9 @@ eps(.00f),Tr(.0f),u({.0f,.0f,.0f}),
 pitautau(.0f), pitaux(.0f), pitauy(.0f),
 pitaueta(.0f), pixx(.0f), pixy(.0f),
 pixeta(.0f), piyy(.0f), piyeta(.0f),
-pietaeta(.0f), coordinates("hyperbolic") {}
+pietaeta(.0f) {}
 
- HydroTmunu::HydroTmunu(double epsilon, double trace, Vec3 u, std::array<double, 10> pi, std::string coordinates)
+ HydroTmunu::HydroTmunu(double epsilon, double trace, Vec3 u, std::array<double, 10> pi)
 {
     this->eps = epsilon;
     this->Tr = trace;
@@ -68,7 +66,6 @@ pietaeta(.0f), coordinates("hyperbolic") {}
     this->piyy = pi[7];
     this->piyeta = pi[8];
     this->pietaeta = pi[9];
-    this->coordinates = coordinates;
 }
 
 HydroTmunu::~HydroTmunu()
@@ -81,14 +78,13 @@ class Hydrodynamizer
 private:
     boost::multi_array<Mat4x4,3> Tmunu;
     int nx, ny, neta;
-    std::string coordinates;
     TMatrixFSym gmunu;
 
 
 public:
     boost::multi_array<HydroTmunu,3> TmunuOut;
     Hydrodynamizer(boost::multi_array<Mat4x4,3> Tmunu, double tau,
-                   int nx, int ny, int neta, std::string coordinates);
+                   int nx, int ny, int neta);
     ~Hydrodynamizer();
 
     void diagonalize();
@@ -96,7 +92,7 @@ public:
 
 Hydrodynamizer::Hydrodynamizer(boost::multi_array<Mat4x4,3> Tmunu,
                                double tau,
-                               int nx, int ny, int neta, std::string coordinates) :
+                               int nx, int ny, int neta) :
 Tmunu(Tmunu),
 nx(nx),
 ny(ny),
@@ -109,17 +105,8 @@ TmunuOut(boost::extents[1][1][1])
     for(int mu=0; mu<4; ++mu)
     for(int nu=0; nu<4; ++nu)
         gmunu_data[mu*4+nu] = (mu == nu ? (mu > 0 ? -1 : 1) : 0);
-    this->coordinates = coordinates;
-    std::cout << "Using " << coordinates << " coordinates" << std::endl;
-    if (coordinates == "hyperbolic"){
-        gmunu_data[15] = (double) -pow(tau,2);
-    }
-    else if (coordinates == "cartesian"){
-        gmunu_data[15] = -1.;
-    }
-    else{
-        std::cout << "Unknown coordinate system" << std::endl;
-    }
+
+    gmunu_data[15] = (double) -pow(tau,2);
 
     gmunu.SetMatrixArray(gmunu_data.data());
 
@@ -186,20 +173,8 @@ void Hydrodynamizer::diagonalize(){
         Tmixed.Mult(CellEMT, gmunu);
 
         TMatrixDEigen EigenSolver((TMatrixD) Tmixed);
-        eigenvectors = EigenSolver.GetEigenVectors();
-        // Landau frame: use the timelike eigenvector, not whichever ROOT lists first
-        int ilandau = 0;
-        double best_norm = 0.;
-        for (int k = 0; k < 4; ++k){
-            if (fabs(EigenSolver.GetEigenValuesIm()[k]) > 1.E-3) continue;
-            TMatrixFColumn uk = TMatrixFColumn(eigenvectors,k);
-            double n2 = pow(uk[0],2) - pow(uk[1],2) - pow(uk[2],2) + gmunu(3,3)*pow(uk[3],2);
-            if (n2 > best_norm){ best_norm = n2; ilandau = k; }
-        }
-        if (best_norm <= 0.) failed_counter++;   // none timelike: fall back to index 0
-
-        double eigenval = EigenSolver.GetEigenValuesRe()[ilandau];
-        double eigenval_im = EigenSolver.GetEigenValuesIm()[ilandau];
+        double eigenval = EigenSolver.GetEigenValuesRe()[0];
+        double eigenval_im = EigenSolver.GetEigenValuesIm()[0];
 
         //Check if matrix eigenvals are real
         if ( fabs(eigenval_im) > 1.E-3){
@@ -207,8 +182,9 @@ void Hydrodynamizer::diagonalize(){
             std::cout << "[WARNING]: Complex energy density found. Discarding complex part";
         }
 
+        eigenvectors = EigenSolver.GetEigenVectors();
         //TMatrixDRow u = TMatrixDRow(eigenvectors,0);
-        TMatrixFColumn u = TMatrixFColumn(eigenvectors,ilandau);
+        TMatrixFColumn u = TMatrixFColumn(eigenvectors,0);
 
 
         if (u[0] < 0) u *= -1.;
